@@ -1,4 +1,5 @@
 export interface Env {
+  readonly WEB_ORIGIN?: string;
   readonly ADMIN_TOKEN?: string;
   readonly SFU_APP_ID?: string;
   readonly SFU_APP_SECRET?: string;

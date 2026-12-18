@@ -26,7 +26,8 @@ const BaseResponse = globalThis.Response;
 class WorkerResponse extends BaseResponse {
   constructor(body, init) {
     if (init?.status === 101) {
-      super(null);
+      super(null, { headers: init.headers });
+      Object.defineProperty(this, "status", { value: 101 });
       this.webSocket = init.webSocket;
     } else super(body, init);
   }
@@ -212,6 +213,7 @@ export function harness(t, vars = {}) {
     session,
     publish,
     request,
+    edge: (request) => api.fetch(request, env),
     calls,
     logs,
     db,

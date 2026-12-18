@@ -6,6 +6,7 @@ function trustedId(id: unknown): string {
 }
 async function call(path: string, secret: string | undefined, method: string, body?: Data) {
   ensure(secret, 503, "MISSING_CREDENTIAL");
+  let stage = "fetch", status = 0;
   try {
     const response = await fetch("https://rtc.live.cloudflare.com/v1/" + path, {
       method,
@@ -14,14 +15,19 @@ async function call(path: string, secret: string | undefined, method: string, bo
       headers: { Authorization: "Bearer " + secret, "Content-Type": "application/json" },
       body: body ? JSON.stringify(body) : undefined,
     });
+    status = response.status;
+    stage = "http";
     if (path.endsWith("/tracks/close") && response.status === 410) return { gone: true };
     ensure(response.ok);
+    stage = "response";
     const result = record(await response.json());
     ensure(!result.errorCode);
     if (result.tracks !== undefined && !path.endsWith("/tracks/close"))
       ensure(Array.isArray(result.tracks) && result.tracks.every((t) => !record(t).errorCode));
     return result;
-  } catch {
+  } catch (err) {
+    const kind = err instanceof Error ? err.name : "unknown";
+    console.warn("pico.realtime_failure", JSON.stringify({ operation: path.startsWith("turn/") ? "turn" : "sfu", stage, status, kind }));
     throw new Problem(503, "REALTIME_UNAVAILABLE");
   }
 }
