@@ -1,7 +1,7 @@
 name = "pico-voice"
 main = "src/index.ts"
 compatibility_date = "2026-04-07"
-workers_dev = false
+workers_dev =　true
 preview_urls = false
 
 [[durable_objects.bindings]]
@@ -13,6 +13,7 @@ tag = "v1"
 new_sqlite_classes = ["Community"]
 
 [vars]
+WEB_ORIGIN = "https://実際の本番URL.vercel.app"
 MAX_MEMBERS = "10"
 WARN_GB = "500"
 LIMIT_GB = "700"
