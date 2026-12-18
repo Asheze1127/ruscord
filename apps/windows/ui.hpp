@@ -14,7 +14,7 @@ enum Control {
 constexpr UINT tray_message = WM_APP + 1;
 struct Panel {
     HWND window{};
-    HFONT body{}, title{}, small{}, heading{};
+    HFONT body{}, title{}, caption_font{}, heading{};
     HBRUSH bg = CreateSolidBrush(RGB(246,248,251));
     NOTIFYICONDATAW tray{};
     bool has_tray{};
@@ -75,7 +75,7 @@ struct Panel {
     void form(HWND parent, bool test) {
         window = parent;
         body = font(15,FW_NORMAL);
-        small = font(13,FW_NORMAL);
+        caption_font = font(13,FW_NORMAL);
         title = font(26,FW_BOLD);
         heading = font(16,FW_BOLD);
         text(Title,L"Pico Voice",24,18,152,title);
@@ -100,7 +100,7 @@ struct Panel {
         button(Leave,L"退出",24,294,162);
         add(Members,L"LISTBOX",L"",WS_TABSTOP|WS_BORDER|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT,
             206,150,302,175);
-        text(Volume,L"選択中のメンバー音量",526,144,195,small);
+        text(Volume,L"選択中のメンバー音量",526,144,195,caption_font);
         combo(Level,526,177,190);
         button(Mute,L"マイクをミュート",526,238,190);
         button(Deafen,L"入出力をミュート",526,278,190);
@@ -127,9 +127,9 @@ struct Panel {
         }
         choices(Level,levels,10);
         choices(GameLevel,game,10);
-        text(Traffic,L"通信統計",24,510,570,small);
+        text(Traffic,L"通信統計",24,510,570,caption_font);
         button(Export,L"統計を保存",598,507,118);
-        text(Notice,L"ヘッドセットの使用を推奨します",24,548,692,small);
+        text(Notice,L"ヘッドセットの使用を推奨します",24,548,692,caption_font);
     }
     void setup_tray(bool test) {
         tray.cbSize = sizeof(tray);
@@ -143,7 +143,7 @@ struct Panel {
     }
     ~Panel() {
         if (has_tray) Shell_NotifyIconW(NIM_DELETE,&tray);
-        for (auto font : {body,title,small,heading}) DeleteObject(font);
+        for (auto font : {body,title,caption_font,heading}) DeleteObject(font);
         DeleteObject(bg);
     }
 };
