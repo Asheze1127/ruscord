@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101516">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' __PICO_CONNECT__; media-src 'self' blob:; base-uri 'none'; object-src 'none'; form-action 'none'">
+<link rel="icon" href="./mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./style.css">
+<title>Pico Voice</title>
+<script type="module" src="./client.js"></script>
+</head>
+<body>
+<main>
+<header class="wordmark"><img src="./mark.svg" alt="" width="42" height="42"><div><strong>Pico Voice</strong><span>モバイル通話</span></div></header>
+<section id="welcome" class="panel" aria-labelledby="welcome-title" hidden>
+<p class="eyebrow">INVITE ONLY</p>
+<h1 id="welcome-title">いつもの部屋へ。</h1>
+<p class="sub">招待コードで登録して、PCの友達と同じ部屋で話せます。</p>
+<form id="register">
+<label for="name">表示名</label>
+<input id="name" maxlength="64" placeholder="ひなた" autocomplete="nickname" required>
+<label for="invite">招待コード</label>
+<input id="invite" placeholder="64文字のコードを貼り付け" type="password" maxlength="128" autocomplete="off" spellcheck="false" autocapitalize="off" required>
+<button class="primary" type="submit">招待コードで登録</button>
+</form>
+</section>
+<section id="directory" class="panel" aria-labelledby="room-title" hidden>
+<div class="row"><p class="eyebrow">VOICE ROOMS</p><button type="button" id="signout" class="quiet">ログアウト</button></div>
+<h1 id="room-title">どこで話す？</h1>
+<p id="me" class="sub"></p>
+<nav id="rooms" aria-label="ボイスルーム"></nav>
+<button type="button" class="quiet" id="retry" hidden>接続し直す</button>
+</section>
+<section id="active" class="panel" aria-label="通話中の操作" hidden>
+<div class="row"><p class="eyebrow">IN ROOM</p><strong id="active-room"></strong></div>
+<ul id="members" aria-label="参加者"></ul>
+<div class="actions">
+<button type="button" id="mic" aria-pressed="false">マイクをミュート</button>
+<button type="button" id="leave" class="danger">退室</button>
+</div>
+<button type="button" id="play" class="primary" hidden>相手の音声を再生</button>
+</section>
+<p id="status" role="status" aria-live="polite">接続準備中…</p>
+<p class="note">通話中はブラウザを前面に。画面ロック中や別アプリでの通話は端末によって途切れることがあります。</p>
+<div id="audio" hidden></div>
+</main>
+</body>
+</html>
