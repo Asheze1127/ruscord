@@ -48,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2022]
+        os: [macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -68,6 +68,21 @@ jobs:
         run: cargo fmt --all --check
       - run: python -m unittest discover -s benchmarks -v
       - run: python -m unittest discover -s scripts -p '*_test.py' -v
+      - name: Install Visual Studio 2022 Build Tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'vs_buildtools.exe'
+          Invoke-WebRequest 'https://aka.ms/vs/17/release/vs_buildtools.exe' -OutFile $installer
+          $result = Start-Process $installer -ArgumentList @(
+            'install', '--quiet', '--wait', '--norestart', '--nocache',
+            '--add', 'Microsoft.VisualStudio.Workload.VCTools',
+            '--add', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+            '--add', 'Microsoft.VisualStudio.Component.Windows11SDK.26100'
+          ) -Wait -PassThru
+          if ($result.ExitCode -notin @(0, 3010)) {
+            throw "VS 2022 Build Tools install failed: $($result.ExitCode)"
+          }
       - name: Check licenses and build pinned native libraries
         run: python scripts/deps.py
       - if: runner.os == 'Windows'
