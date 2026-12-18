@@ -1,0 +1,189 @@
+diff --git a/infra/worker/src/index.ts b/infra/worker/src/index.ts
+index d899679..6da1cde 100644
+--- a/infra/worker/src/index.ts
++++ b/infra/worker/src/index.ts
+@@ -23,22 +23,59 @@ const errorResponse = (err: unknown, id: string) => {
+   const error = failure(err, id);
+   return json(error.body, error.status);
+ };
++const browserRoutes = new Set([
++  "/v1/invites/redeem", "/v1/auth/refresh", "/v1/rooms", "/v1/ws",
++  ...["turn", "session", "publish", "ready", "subscribe", "renegotiate", "close", "unsubscribe"]
++    .map((route) => "/v1/rtc/" + route),
++]);
++const webProtocol = "pico.v1";
++function cors(response: Response, origin: string) {
++  const headers = new Headers(response.headers);
++  headers.set("Access-Control-Allow-Origin", origin);
++  headers.set("Vary", "Origin");
++  headers.set("Cache-Control", "no-store");
++  return new Response(response.body, { status: response.status, headers });
++}
+ export default {
+   async fetch(request: Request, env: Env) {
++    let browserOrigin: string | null = null;
+     try {
+       const url = new URL(request.url);
+-      ensure(
+-        url.protocol === "https:" && !url.search && !request.headers.has("Origin"),
+-        403,
+-        "NATIVE_TLS_REQUIRED",
+-      );
+-      ensure(
+-        url.pathname.startsWith("/v1/") &&
+-          request.method === (["/v1/rooms", "/v1/ws"].includes(url.pathname) ? "GET" : "POST"),
+-      );
+-      return await env.COMMUNITY.getByName("default").fetch(request);
++      ensure(url.protocol === "https:" && !url.search, 403, "NATIVE_TLS_REQUIRED");
++      const origin = request.headers.get("Origin");
++      const method = ["/v1/rooms", "/v1/ws"].includes(url.pathname) ? "GET" : "POST";
++      if (origin !== null) {
++        ensure(
++          env.WEB_ORIGIN && /^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/i.test(env.WEB_ORIGIN) &&
++          origin === env.WEB_ORIGIN && browserRoutes.has(url.pathname),
++          403,
++          "WEB_ORIGIN_FORBIDDEN",
++        );
++        browserOrigin = origin;
++        if (request.method === "OPTIONS") {
++          ensure(url.pathname !== "/v1/ws" && request.headers.get("Access-Control-Request-Method") === method);
++          const headers = { "Access-Control-Allow-Methods": method,
++            "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Max-Age": "600" };
++          return cors(new Response(null, { status: 204, headers }), origin);
++        }
++      }
++      ensure(url.pathname.startsWith("/v1/") && request.method === method);
++      if (browserOrigin && url.pathname === "/v1/ws") {
++        const offered = (request.headers.get("Sec-WebSocket-Protocol") ?? "").split(",").map((p) => p.trim());
++        const match = offered[1]?.match(/^auth\.([0-9a-f]{64})$/);
++        ensure(offered.length === 2 && offered[0] === webProtocol && match &&
++          !request.headers.has("Authorization"), 401, "AUTH_REQUIRED");
++        const headers = new Headers(request.headers);
++        headers.set("Authorization", "Bearer " + match[1]);
++        headers.set("Sec-WebSocket-Protocol", webProtocol);
++        request = new Request(request, { headers });
++      }
++      const response = await env.COMMUNITY.getByName("default").fetch(request);
++      return browserOrigin && response.status !== 101
++        ? cors(response, browserOrigin) : response;
+     } catch (err) {
+-      return errorResponse(err, crypto.randomUUID());
++      const response = errorResponse(err, crypto.randomUUID());
++      return browserOrigin ? cors(response, browserOrigin) : response;
+     }
+   },
+ };
+@@ -109,14 +146,15 @@ export class Community {
+     ensure(path.startsWith("rtc/"));
+     return rtc(this.env, s, device.device_id, path.slice(4), data, now);
+   }
+-  private upgrade(s: State, id: string, device: unknown) {
++  private upgrade(s: State, id: string, device: unknown, browser: boolean) {
+     const peer = s.peers.find((p) => p.device_id === device);
+     ensure(peer, 503, "NO_BINDING");
+     const pair = new WebSocketPair();
+     this.ctx.acceptWebSocket(pair[1]);
+     pair[1].serializeAttachment({ device_id: peer.device_id, epoch: peer.epoch });
+     emit(pair[1], s, "snapshot", id, snapshot(s));
+-    const init = { status: 101, webSocket: pair[0] };
++    const init = { status: 101, webSocket: pair[0],
++      headers: browser ? { "Sec-WebSocket-Protocol": webProtocol } : undefined };
+     return new Response(null, init);
+   }
+   private async respond(request: Request, data: Data | null, id: string) {
+@@ -144,7 +182,8 @@ export class Community {
+     const path = new URL(request.url).pathname;
+     if (path === "/v1/rtc/close" || path === "/v1/rtc/unsubscribe")
+       ensure(!final.pending.some((c) => c.session === data.session), 503, "CLOSE_PENDING");
+-    if (path === "/v1/ws") return this.upgrade(final, id, result.body.device_id);
++    if (path === "/v1/ws") return this.upgrade(final, id, result.body.device_id,
++      request.headers.has("Origin") && request.headers.get("Sec-WebSocket-Protocol") === webProtocol);
+     return json(path === "/v1/rooms" ? snapshot(final) : result.body);
+   }
+   async fetch(request: Request) {
+diff --git a/infra/worker/src/schema.ts b/infra/worker/src/schema.ts
+index 37a48f3..8407fd4 100644
+--- a/infra/worker/src/schema.ts
++++ b/infra/worker/src/schema.ts
+@@ -1,4 +1,5 @@
+ export interface Env {
++  readonly WEB_ORIGIN?: string;
+   readonly ADMIN_TOKEN?: string;
+   readonly SFU_APP_ID?: string;
+   readonly SFU_APP_SECRET?: string;
+diff --git a/infra/worker/test/browser.test.mjs b/infra/worker/test/browser.test.mjs
+new file mode 100644
+index 0000000..9eb8556
+--- /dev/null
++++ b/infra/worker/test/browser.test.mjs
+@@ -0,0 +1,48 @@
++import assert from "node:assert/strict";
++import { test } from "node:test";
++import { harness } from "./harness.mjs";
++
++test("browser origin is explicit, CORS is narrow, and WS uses normal device auth", async (t) => {
++  const Origin = "https://mobile.example.test";
++  const h = harness(t, { WEB_ORIGIN: Origin });
++  const url = (name) => "https://testing.invalid/v1/" + name;
++  const edge = (path, options) => h.edge(new Request(url(path), options));
++  const preflight = (path, origin, method) => edge(path, {
++    method: "OPTIONS", headers: { Origin: origin, "Access-Control-Request-Method": method }
++  });
++
++  const cors = await preflight("invites/redeem", Origin, "POST");
++  assert.equal(cors.status, 204);
++  assert.equal(cors.headers.get("access-control-allow-origin"), Origin);
++  assert.equal(cors.headers.get("access-control-allow-credentials"), null);
++  assert.equal((await preflight("auth/refresh", Origin, "GET")).status, 400);
++  for (const origin of ["null", "https://other.example.test", Origin + ".elsewhere.test"]) {
++    const denied = await preflight("auth/refresh", origin, "POST");
++    assert.equal(denied.status, 403);
++    assert.equal(denied.headers.get("access-control-allow-origin"), null);
++  }
++  assert.equal((await preflight("admin/invites", Origin, "POST")).status, 403);
++  assert.equal((await edge("rooms?access=anything", { headers: { Origin } })).status, 403);
++  const rejected = await edge("rooms", { headers: { Origin } });
++  assert.equal(rejected.status, 401);
++  assert.equal(rejected.headers.get("access-control-allow-origin"), Origin);
++  const user = await h.request("invites/redeem", { invite: await h.invite(), display_name: "Web" }, null, 200, { Origin });
++  const ws = (protocol) => edge("ws", { headers: { Origin, Upgrade: "websocket", "Sec-WebSocket-Protocol": protocol } });
++  assert.equal((await ws("pico.v1")).status, 401);
++  assert.equal((await ws("pico.v1, auth." + "a".repeat(64))).status, 401);
++  const upgraded = await ws("pico.v1, auth." + user.access);
++  assert.equal(upgraded.status, 101);
++  assert.equal(upgraded.headers.get("sec-websocket-protocol"), "pico.v1");
++  assert.equal(upgraded.headers.get("access-control-allow-origin"), null);
++  assert.ok(await h.connect(await h.register("Native")));
++});
++
++test("web access is opt-in; native traffic still works without a web origin", async (t) => {
++  const h = harness(t);
++  const user = await h.register();
++  const res = await h.edge(new Request("https://testing.invalid/v1/rooms", {
++    headers: { Origin: "https://mobile.example.test", Authorization: "Bearer " + user.access },
++  }));
++  assert.equal(res.status, 403);
++  assert.equal((await h.request("rooms", null, user.access)).rooms.length, 3);
++});
+diff --git a/infra/worker/test/harness.mjs b/infra/worker/test/harness.mjs
+index 7072dfd..07a0f2c 100644
+--- a/infra/worker/test/harness.mjs
++++ b/infra/worker/test/harness.mjs
+@@ -26,7 +26,8 @@ const BaseResponse = globalThis.Response;
+ class WorkerResponse extends BaseResponse {
+   constructor(body, init) {
+     if (init?.status === 101) {
+-      super(null);
++      super(null, { headers: init.headers });
++      Object.defineProperty(this, "status", { value: 101 });
+       this.webSocket = init.webSocket;
+     } else super(body, init);
+   }
+@@ -212,6 +213,7 @@ export function harness(t, vars = {}) {
+     session,
+     publish,
+     request,
++    edge: (request) => api.fetch(request, env),
+     calls,
+     logs,
+     db,
