@@ -1,0 +1,16 @@
+{
+  "build": "TODO",
+  "machine": "TODO",
+  "cpu": "TODO",
+  "gpu": "TODO",
+  "ram": "TODO",
+  "drivers": "TODO",
+  "power": "TODO",
+  "network": "TODO",
+  "audio": "TODO",
+  "cache": "TODO",
+  "background": "TODO",
+  "input": "TODO",
+  "workload": "TODO",
+  "voice_processing": "TODO"
+}

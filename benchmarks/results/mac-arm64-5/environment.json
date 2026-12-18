@@ -1,0 +1,37 @@
+{
+  "app": "poc",
+  "scenario": "smoke",
+  "pid": 25734,
+  "warmup": 2,
+  "seconds": 20,
+  "trials": 3,
+  "logical_cpus": 10,
+  "sizes": [
+    "physical_footprint",
+    "rss"
+  ],
+  "system": "Darwin",
+  "release": "Darwin Kernel Version 25.0.0: Mon Aug 25 21:12:01 PDT 2025; root:xnu-12377.1.9~3/RELEASE_ARM64_T8132",
+  "arch": "arm64",
+  "conditions": null,
+  "started_utc": "2026-12-16T10:39:10.180343+00:00",
+  "command": [
+    "python3",
+    "benchmarks/measure.py",
+    "sample",
+    "--app",
+    "poc",
+    "--scenario",
+    "smoke",
+    "--pid",
+    "25734",
+    "--warmup",
+    "2",
+    "--seconds",
+    "20",
+    "--trials",
+    "3",
+    "--out",
+    "benchmarks/results/mac-arm64-5"
+  ]
+}

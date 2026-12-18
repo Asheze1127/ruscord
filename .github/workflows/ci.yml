@@ -1,0 +1,116 @@
+name: Desktop and Worker
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: 1.94.0
+  CARGO_TERM_COLOR: always
+
+jobs:
+  worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22.17.1
+          package-manager-cache: false
+      - name: Portable screen-sharing policy and H.264 regression tests
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined \
+            apps/windows/tests/policy.cpp -o "$RUNNER_TEMP/pico-policy"
+          "$RUNNER_TEMP/pico-policy"
+      - working-directory: infra/worker
+        run: |
+          npm ci --ignore-scripts
+          npm test
+          npm audit
+
+  advisories:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.94.0 --profile minimal
+      - run: cargo install cargo-deny --version '=0.18.9' --locked
+      - run: cargo deny --all-features check advisories sources
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      OPUS_LIB_DIR: ${{ github.workspace }}/.local/native/lib
+      DATACHANNEL_LIB_DIR: ${{ github.workspace }}/.local/native/lib
+      OPUS_LICENSE: ${{ github.workspace }}/.local/native/licenses/opus.txt
+      RTC_LICENSE: ${{ github.workspace }}/.local/native/licenses/rtc.txt
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - run: rustup toolchain install 1.94.0 --profile minimal --component rustfmt,clippy
+      - name: Check Rust formatting
+        run: cargo fmt --all --check
+      - run: python -m unittest discover -s benchmarks -v
+      - run: python -m unittest discover -s scripts -p '*_test.py' -v
+      - name: Check licenses and build pinned native libraries
+        run: python scripts/deps.py
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: Add-Content -LiteralPath $env:GITHUB_PATH -Value "$env:GITHUB_WORKSPACE\.local\native\bin"
+      - if: runner.os == 'macOS'
+        run: |
+          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,$DATACHANNEL_LIB_DIR" >> "$GITHUB_ENV"
+          echo "MACOSX_DEPLOYMENT_TARGET=14.0" >> "$GITHUB_ENV"
+      - run: cargo tree --locked --workspace --all-features -e normal,build
+      - run: cargo clippy --locked --workspace --all-targets --features native
+      - run: cargo test --locked --workspace
+      - run: cargo test --locked --workspace --features native
+      - run: cargo build --locked --workspace --release --features native
+      - run: cargo run --release --locked -p pico-audio --bin pico-loopback -- --peers 5 --seconds 2
+      - if: runner.os == 'macOS'
+        name: AppKit tests, package, smoke and ZIP size
+        run: |
+          bash apps/macos/test.sh
+          PICO_NATIVE=1 bash apps/macos/build.sh
+          python scripts/smoke_package.py dist/PicoVoice-macos-arm64-rtc.zip
+          python benchmarks/evaluate.py P10 dist/PicoVoice-macos-arm64-rtc.zip
+      - if: runner.os == 'Windows'
+        name: Win32 tests, package, smoke and ZIP size
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -version '[17.0,18.0)' -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw "Visual Studio 2022 x64 missing" }
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -SkipAutomaticLocation -Arch amd64 -HostArch amd64
+          ./apps/windows/build.ps1
+          python scripts/smoke_package.py dist/PicoVoice-windows-x64.zip
+          if ($LASTEXITCODE) { throw "Extracted desktop smoke failed" }
+          python benchmarks/evaluate.py P10 dist/PicoVoice-windows-x64.zip
+          if ($LASTEXITCODE) { throw "Desktop ZIP size gate failed" }
+      # No binary retention on public repositories, pushes, PRs or non-default branches.
+      - name: Retain verified private test ZIP
+        if: success() && github.event_name == 'workflow_dispatch' && github.event.repository.private && github.ref_name == github.event.repository.default_branch
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: PicoVoice-test-${{ matrix.os }}
+          path: |
+            dist/PicoVoice-macos-arm64-rtc.zip
+            dist/PicoVoice-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0

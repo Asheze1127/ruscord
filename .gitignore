@@ -1,0 +1,15 @@
+.DS_Store
+~$*
+.local/
+target/
+dist/
+node_modules/
+.wrangler/
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+__pycache__/
+*.profraw
+*.profdata
+*.bundle

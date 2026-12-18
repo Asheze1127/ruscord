@@ -1,0 +1,11 @@
+[package]
+name = "pico-rtc"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = []
+native = ["dep:getrandom"]
+
+[dependencies]
+getrandom = { version = "=0.3.4", optional = true }
