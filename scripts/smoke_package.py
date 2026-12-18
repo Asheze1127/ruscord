@@ -31,7 +31,7 @@ def check(archive, platform):
     files = {}
     seen = set()
     for member in archive.infolist():
-        raw = member.filename.removesuffix("/")
+        raw = member.orig_filename.removesuffix("/")
         parts = raw.split("/")
         key = raw.casefold()
         mode = member.external_attr >> 16

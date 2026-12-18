@@ -20,7 +20,9 @@ def fixture(platform, omit=None, extra=None, executable=True):
             member.external_attr = (stat.S_IFREG | (0o755 if name == MAC_EXE and executable else 0o644)) << 16
             archive.writestr(member, "dummy")
         if extra:
-            archive.writestr(extra, "dummy")
+            member = ZipInfo(extra)
+            member.filename = extra
+            archive.writestr(member, "dummy")
     return ZipFile(contents)
 
 
